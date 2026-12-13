@@ -1,0 +1,73 @@
+name: Build BASHAR APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project
+        run: |
+          flutter create --platforms=android --org com.bashar --project-name bashar_social_downloader .
+          rm -rf test
+
+      - name: Ensure Android internet permission
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
+
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          xml = path.read_text(encoding="utf-8")
+          permission = '<uses-permission android:name="android.permission.INTERNET" />'
+          xml = re.sub(
+              r'\s*<uses-permission\s+android:name="android.permission.INTERNET"\s*/>',
+              '',
+              xml,
+          )
+          match = re.search(r'<manifest\\b[^>]*>', xml)
+          if not match:
+              raise SystemExit("Manifest root element not found")
+          xml = xml[:match.end()] + "\\n    " + permission + xml[match.end():]
+          ET.fromstring(xml)
+          path.write_text(xml, encoding="utf-8")
+          print("Manifest XML is valid")
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart source
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BASHAR-Downloader-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
